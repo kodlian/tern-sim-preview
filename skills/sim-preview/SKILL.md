@@ -22,10 +22,10 @@ tern open --json "$PWD/Path/To/View.swift,2,dark,iPhone 17e.preview"
 
 - A device or preview that isn't there shows in the capture. A device must be one the project's app runs on.
 - A watch app's previews can't be shown yet.
-- "Building" or "Updating" in the capture means it is still rendering. A project's first render builds it and can take minutes; later ones take seconds.
+- Only the file's name in the capture means it is still rendering. The device's name follows once it is drawn, or what went wrong. A project's first render builds it and can take minutes; later ones take seconds.
 - A compile error shows in the capture as `View.swift:16: …`. The last good picture stays below it.
 - Open one block per file and keep it: it renders again after every save of a Swift file in the repository. Close it with `tern close BLOCK` when done.
-- To look at the picture yourself, read the newest file once the capture no longer says it is rendering:
+- To look at the picture yourself, read the newest file once the capture names the device:
 
 ```sh
 ls -t "$TMPDIR"ActionArtifacts/default/RenderPreview/*.png | head -1   # named after the preview, with the time; check it is newer than your change
