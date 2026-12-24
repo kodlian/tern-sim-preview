@@ -21,7 +21,7 @@ function swap(file: string, from: string, to: string) {
 	writeFileSync(file, source.replaceAll(from, to));
 }
 
-async function tern(block: "Simulator" | "SwiftUI Preview", { xcode = "works", opens = "", bun = true } = {}) {
+async function tern(block: "Simulator" | "SwiftUI Preview", { xcode = "works", opens = "", asks = ["", "", ""], bun = true } = {}) {
 	// Short, as a socket's path has a length limit.
 	const dir = realpathSync(mkdtempSync("/tmp/sim-preview-"));
 	const repo = `${dir}/repo`;
@@ -33,7 +33,7 @@ async function tern(block: "Simulator" | "SwiftUI Preview", { xcode = "works", o
 	cpSync(`${import.meta.dir}/xcrun.ts`, `${dir}/xcrun`);
 	chmodSync(`${dir}/xcrun`, 0o755);
 	for (const file of ["xcode.luau", "simulator.luau"]) swap(`${plugin}/${file}`, "/usr/bin/xcrun", `${dir}/xcrun`);
-	if (opens) swap(`${plugin}/preview.luau`, "init = function(cx, args, saved)", `init = function(cx, args, saved) args = { "${dir}/${opens}" }`);
+	if (opens) swap(`${plugin}/preview.luau`, "init = function(cx, args, saved)", `init = function(cx, args, saved) args = { "${dir}/${opens}", "${asks.join('", "')}" }`);
 	if (!bun) swap(`${plugin}/preview.luau`, '{ "bun"', '{ "no-such-bun"');
 	writeFileSync(`${dir}/picture.png`, Buffer.from(PIXEL, "base64"));
 	writeFileSync(`${dir}/xcode`, xcode);
@@ -82,6 +82,7 @@ async function tern(block: "Simulator" | "SwiftUI Preview", { xcode = "works", o
 	return {
 		repo, save, says, until, reload,
 		xcode: (mode: string) => writeFileSync(`${dir}/xcode`, mode),
+		asked: () => readFileSync(`${dir}/asked`, "utf8").trim().split("\n").map((line) => JSON.parse(line)),
 		errors: () => readdirSync(`${dir}/logs`).flatMap((name) => readFileSync(`${dir}/logs/${name}`, "utf8").split("\n")).filter((line) => line.includes("handler failed")),
 	};
 }
@@ -168,6 +169,32 @@ test("saves in another worktree are left alone", async () => {
 test("a file reached through a link finds its project", async () => {
 	const t = await tern("SwiftUI Preview", { opens: "l/App/A.swift" });
 	await t.until("Fake Phone");
+}, 60_000);
+
+test("a preview shows with the look and device it was opened with, and keeps them", async () => {
+	const t = await tern("SwiftUI Preview", { opens: "repo/App/A.swift", asks: ["1", "dark", "Big Phone"] });
+	await t.until("Big Phone");
+	const dark = { "Color Scheme": "Dark Appearance" };
+	expect(t.asked()[0]).toEqual([0, dark, { deviceModelName: "Big Phone" }]);
+	const before = t.asked().length;
+	t.save("App/A.swift");
+	for (const end = Date.now() + WAIT_MS; t.asked().length === before && Date.now() < end; ) await Bun.sleep(QUIET_MS);
+	expect(t.asked().length).toBeGreaterThan(before);
+	expect(t.asked().at(-1)).toEqual([0, dark, { identifier: "ID-Big" }]);
+}, 60_000);
+
+test("a device or preview that isn't there is said", async () => {
+	const t = await tern("SwiftUI Preview", { opens: "repo/App/A.swift", asks: ["", "", "No Phone"] });
+	await t.until("Xcode has no No Phone for this preview");
+	await t.until("Fake Phone");
+	await stop?.();
+	const other = await tern("SwiftUI Preview", { opens: "repo/App/A.swift", asks: ["3", "", ""] });
+	await other.until("There is no preview 3 in this file, only 1");
+}, 60_000);
+
+test("a watch app's preview says why it can't show", async () => {
+	const t = await tern("SwiftUI Preview", { xcode: "watch" });
+	await t.until("Previews of a watch app can't be shown here yet");
 }, 60_000);
 
 test("without Bun a preview still shows", async () => {

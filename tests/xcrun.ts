@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // Stands in for xcrun: one list of simulators, and an Xcode that behaves as $FAKE/xcode says.
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const SLOW_MS = 2500;
@@ -28,16 +28,19 @@ for await (const line of createInterface({ input: process.stdin })) {
 	} else if (params?.name === "XcodeOpenWorkspace") {
 		answer(id, { result: { structuredContent: { workspaceIdentifier: mode() === "reopened" ? "second" : "first" } } });
 	} else if (params?.name === "RenderPreview") {
-		const { workspaceIdentifier, sourceFilePath } = params.arguments;
+		const { workspaceIdentifier, sourceFilePath, previewDefinitionIndexInFile, previewVariantOverrides, preferredRenderDestination: on } = params.arguments;
+		appendFileSync(`${fake}/asked`, JSON.stringify([previewDefinitionIndexInFile, previewVariantOverrides, on]) + "\n");
 		if (mode() === "reopened" && workspaceIdentifier !== "second") {
 			refuse(id, `Unknown workspace identifier '${workspaceIdentifier}'.`);
 		} else if (!sourceFilePath.startsWith("App/")) {
 			refuse(id, "SourceFileNotFoundInProjectError: File not found");
+		} else if (mode() === "watch") {
+			refuse(id, 'PreviewFailedError: Preview errored.\n\n|  ProductCannotRunOnTargetDestination: This app cannot run on the selected target device.\n|  buildablePlatformNames: ["watchos", "watchsimulator"]');
 		} else if (mode() === "A fails" && sourceFilePath.endsWith("A.swift")) {
 			setTimeout(() => refuse(id, "/x/A.swift:2:3: error: bad thing"), SLOW_MS);
 		} else {
 			if (mode() === "A fails") await Bun.sleep(SLOW_MS);
-			answer(id, { result: { structuredContent: { snapshot: { path: `${fake}/picture.png` }, renderedDestination: { deviceModelName: "Fake Phone" } } } });
+			answer(id, { result: { structuredContent: { snapshot: { path: `${fake}/picture.png` }, renderedDestination: on?.deviceModelName === "Big Phone" || on?.identifier === "ID-Big" ? { deviceModelName: "Big Phone", identifier: "ID-Big" } : { deviceModelName: "Fake Phone", identifier: "ID-Fake" } } } });
 		}
 	}
 }

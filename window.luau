@@ -1,10 +1,21 @@
 local LINK = "^sim%-preview:(http://127%.0%.0%.1:%d+)$"
 
+-- What follows a file's name, as in `View.swift,2,dark,iPhone 17e.preview`: any of a preview's place in the file, light or dark, and a device.
+local function choices(asked)
+	local index, look, device = "", "", ""
+	for one in string.gmatch(asked, "[^,]+") do
+		if string.match(one, "^[1-9]%d*$") then index = one
+		elseif one == "light" or one == "dark" then look = one
+		else device = one end
+	end
+	return index, look, device
+end
+
 -- `tern open <file>.swift.preview` and `tern open "<simulator>.simulator"` open the blocks.
 tern.route.open(function(req)
 	if req.origin ~= "cli" then return nil end
-	local file = string.match(req.path, "^(.+%.swift)%.preview$")
-	if file then return { block = "sim-preview.preview", args = { file } } end
+	local file, asked = string.match(req.path, "^(.+%.swift)(,?[^/]*)%.preview$")
+	if file and (asked == "" or string.sub(asked, 1, 1) == ",") then return { block = "sim-preview.preview", args = { file, choices(asked) } } end
 	local device = string.match(req.path, "([^/]+)%.simulator$")
 	if device then return { block = "sim-preview.simulator", args = { device } } end
 	return nil

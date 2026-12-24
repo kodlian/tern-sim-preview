@@ -14,6 +14,14 @@ tern open --json "$PWD/Path/To/View.swift.preview"   # the file's path plus .pre
 tern capture BLOCK --surfaces                         # what the block says
 ```
 
+It shows the file's first `#Preview` as Xcode would. For another one, put any of these after the file's name, between commas: its place in the file, counting from 1; `light` or `dark`; a device's full name.
+
+```sh
+tern open --json "$PWD/Path/To/View.swift,2,dark,iPhone 17e.preview"
+```
+
+- A device or preview that isn't there shows in the capture. A device must be one the project's app runs on.
+- A watch app's previews can't be shown yet.
 - "Building" or "Updating" in the capture means it is still rendering. A project's first render builds it and can take minutes; later ones take seconds.
 - A compile error shows in the capture as `View.swift:16: …`. The last good picture stays below it.
 - Open one block per file and keep it: it renders again after every save of a Swift file in the repository. Close it with `tern close BLOCK` when done.
@@ -23,7 +31,7 @@ tern capture BLOCK --surfaces                         # what the block says
 ls -t "$TMPDIR"ActionArtifacts/default/RenderPreview/*.png | head -1   # named after the preview, with the time; check it is newer than your change
 ```
 
-It shows the file's first `#Preview`. The user picks another preview, appearance or device in the block.
+The user can pick another preview, appearance or device in the block.
 
 ## Show and drive a simulator
 

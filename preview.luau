@@ -7,6 +7,7 @@ local RENDER_S = 900
 local SETTLE_MS = 500
 -- Xcode refuses while it still loads a project's packages.
 local BLOCKED_MS = 3000
+local LOOKS = { light = "Light Appearance", dark = "Dark Appearance" }
 local RECENT = 12
 local RECENT_FILES = [[git grep -lz --untracked -E '#Preview|PreviewProvider' -- '*.swift' | xargs -0 stat -f '%m %N' | sort -rn | head -]] .. RECENT
 local open = 0
@@ -24,6 +25,10 @@ local function explain(text)
 		end
 	end
 	if errors[1] then return table.concat(errors, "\n") end
+	-- Xcode draws on what the project's active scheme runs on.
+	if string.find(text, "ProductCannotRunOnTargetDestination", 1, true) then
+		return if string.find(text, "watchsimulator", 1, true) then "Previews of a watch app can't be shown here yet" else "This file's app doesn't run on the device Xcode uses for this project"
+	end
 	return string.sub(string.match(text, "[^\n]*%w[^\n]*") or "Xcode couldn't render it", 1, 400)
 end
 
@@ -34,7 +39,7 @@ local function render(s, cx)
 		return
 	end
 	s.previews = swift.previews(read(s.file))
-	s.index = math.min(s.index, math.max(#s.previews, 1))
+	if not s.asked then s.index = math.min(s.index, math.max(#s.previews, 1)) end
 	local file, index = s.file, s.index
 	local function finish(failed)
 		s.busy = nil
@@ -49,6 +54,7 @@ local function render(s, cx)
 		end
 	end
 	if #s.previews == 0 then return finish("There is no #Preview in this file") end
+	if index > #s.previews then return finish("There is no preview " .. index .. " in this file, only " .. #s.previews) end
 	local project = swift.project(s.file, s.root)
 	if not project then return finish("There is no Xcode project above this file") end
 
@@ -64,7 +70,7 @@ local function render(s, cx)
 			previewDefinitionIndexInFile = index - 1,
 			timeout = RENDER_S,
 			previewVariantOverrides = if next(s.variants) then s.variants else nil,
-			preferredRenderDestination = if s.device then { identifier = s.device } else nil,
+			preferredRenderDestination = if s.device then { identifier = s.device } elseif s.model then { deviceModelName = s.model } else nil,
 		}, (RENDER_S + 30) * 1000, function(failed, result)
 			if s.closed then return end
 			if failed and string.find(failed, "SourceFileNotFoundInProjectError", 1, true) then return try(i + 1) end
@@ -83,6 +89,10 @@ local function render(s, cx)
 				blob = cx:blob(tern.fs.read(result.snapshot.path), "image/png"),
 				on = result.renderedDestination and result.renderedDestination.deviceModelName,
 			}
+			if not s.model or file ~= s.file then return finish() end
+			-- Without the device it was asked for, Xcode picks one itself.
+			if s.shown.on ~= s.model then return finish("Xcode has no " .. s.model .. " for this preview") end
+			s.device, s.model = result.renderedDestination.identifier, nil
 			finish()
 		end)
 	end
@@ -91,7 +101,7 @@ end
 
 local function show(s, cx, file)
 	if file ~= s.file then
-		s.file, s.index = file, 1
+		s.file, s.index, s.asked = file, 1, nil
 		s.variants, s.can, s.failed = {}, nil, nil
 	end
 	render(s, cx)
@@ -187,7 +197,13 @@ tern.block.define("preview", {
 	init = function(cx, args, saved)
 		local s = { index = 1, previews = {}, variants = {}, follow = true, saves = {} }
 		for key, value in saved or {} do s[key] = value end
-		if args[1] and not saved then s.file, s.follow = args[1], false end
+		if args[1] and not saved then
+			s.file, s.follow = args[1], false
+			s.asked = tonumber(args[2])
+			s.index = s.asked or 1
+			s.variants["Color Scheme"] = LOOKS[args[3]]
+			s.model = if args[4] ~= "" then args[4] else nil
+		end
 		open += 1
 		if s.file and s.follow and not tern.fs.exists(s.file) then s.file, s.shown = nil, nil end
 		if s.file and not tern.fs.exists(s.file) then
@@ -261,10 +277,10 @@ tern.block.define("preview", {
 		elseif what == "file" then
 			show(s, cx, value)
 		elseif what == "preview" then
-			s.index, s.failed = tonumber(value), nil
+			s.index, s.asked, s.failed = tonumber(value), nil, nil
 			render(s, cx)
 		elseif what == "device" then
-			s.device = if value ~= "" then value else nil
+			s.device, s.model = if value ~= "" then value else nil, nil
 			render(s, cx)
 		elseif what == "variant" then
 			local group, chosen = string.match(value, "^([^=]*)=(.*)$")
@@ -272,7 +288,7 @@ tern.block.define("preview", {
 			render(s, cx)
 		end
 	end,
-	save = function(s) return { file = s.file, index = s.index, variants = s.variants, device = s.device, follow = s.follow, shown = s.shown } end,
+	save = function(s) return { file = s.file, index = s.index, asked = s.asked, variants = s.variants, device = s.device, model = s.model, follow = s.follow, shown = s.shown } end,
 	unmount = function(s)
 		s.closed = true
 		if s.watcher then s.watcher:close_stdin() end

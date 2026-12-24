@@ -26,7 +26,7 @@ tern plugin install github.com/kodlian/tern-sim-preview
 
 ## For agents
 
-The [`sim-preview`](skills/sim-preview/SKILL.md) skill tells an agent how to open both blocks, use the simulator and read a preview. To give it to omp, from this folder:
+The [`sim-preview`](skills/sim-preview/SKILL.md) skill tells an agent how to open both blocks, use the simulator and read a preview, in the look and on the device it wants. To give it to omp, from this folder:
 
 ```sh
 ln -s "$PWD/skills/sim-preview" ~/.omp/agent/skills/
@@ -46,6 +46,7 @@ They run both blocks in a Tern without a window, with stand-ins for Xcode and th
 
 - **Taps do nothing?** Device Hub, when open, can take a simulator's input away. Close the page and press **Repair touch**. It closes the apps running in that simulator.
 - **Previews are pictures**, so they can't be tapped or scrolled. The first one builds the project and can take minutes.
+- **Watch apps**: their previews can't be shown yet.
 - **Xcode asks** before it lets Tern use its tools, and again for each new project folder. If previews say headless mode is off, run `sudo xcrun mcp-server enable` once.
 
 ## License
