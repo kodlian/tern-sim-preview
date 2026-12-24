@@ -14,7 +14,7 @@ Apple simulators and SwiftUI previews in [Tern](https://stencil.so/tern), for Xc
 Needs macOS, Xcode 27, [Node](https://nodejs.org) for [serve-sim](https://github.com/EvanBacon/serve-sim), and [Bun](https://bun.sh).
 
 ```sh
-tern plugin link path/to/this/folder
+tern plugin install github.com/kodlian/tern-sim-preview
 ```
 
 ## For agents
