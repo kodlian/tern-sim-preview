@@ -21,6 +21,14 @@ The [`sim-preview`](skills/sim-preview/SKILL.md) skill tells an agent how to ope
 ln -s "$PWD/skills/sim-preview" ~/.omp/agent/skills/
 ```
 
+## Tests
+
+```sh
+bun test
+```
+
+They run both blocks in a Tern without a window, with stand-ins for Xcode and the simulators, so they touch neither. They take about a minute.
+
 ## Good to know
 
 - **Taps do nothing?** Device Hub, when open, can take a simulator's input away. Close the page and press **Repair touch**. It closes the apps running in that simulator.
