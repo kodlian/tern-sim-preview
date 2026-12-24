@@ -1,0 +1,22 @@
+schema = 1
+id = "sim-preview"
+name = "Sim & Preview"
+version = "0.1.0"
+description = "Apple simulators and SwiftUI previews in Tern."
+icon = "phone"
+host = "host.luau"
+window = "window.luau"
+
+[icons]
+phone = "icons/phone.svg"
+
+[[blocks]]
+id = "simulator"
+title = "Simulator"
+icon = "phone"
+
+[[blocks]]
+id = "preview"
+title = "SwiftUI Preview"
+icon = "eye"
+files = ["*.swift"]
