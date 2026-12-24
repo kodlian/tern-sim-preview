@@ -35,8 +35,11 @@ local function render(s, cx)
 	end
 	s.previews = swift.previews(read(s.file))
 	s.index = math.min(s.index, math.max(#s.previews, 1))
+	local file, index = s.file, s.index
 	local function finish(failed)
-		s.busy, s.failed = nil, failed and explain(failed)
+		s.busy = nil
+		-- What went wrong with a preview that isn't the chosen one anymore is of no use.
+		if file == s.file and index == s.index then s.failed = failed and explain(failed) end
 		if s.closed then return end
 		cx:status(nil)
 		cx:render()
@@ -49,52 +52,47 @@ local function render(s, cx)
 	local project = swift.project(s.file, s.root)
 	if not project then return finish("There is no Xcode project above this file") end
 
-	local file, index = s.file, s.index
 	s.busy = { since = os.clock() }
 	cx:status("working", { msg = "Rendering " .. swift.name(file) })
 	cx:render()
-	xcode.open(project, RENDER_S * 1000, function(failed, workspace)
-		if failed then return finish(failed) end
-		local endings = swift.endings(file, s.root)
-		local function try(i)
+	local endings = swift.endings(file, s.root)
+	local function try(i)
+		if s.closed then return end
+		if not endings[i] then return finish(swift.name(file) .. " isn't part of " .. swift.name(project)) end
+		xcode.call(project, "RenderPreview", {
+			sourceFilePath = endings[i],
+			previewDefinitionIndexInFile = index - 1,
+			timeout = RENDER_S,
+			previewVariantOverrides = if next(s.variants) then s.variants else nil,
+			preferredRenderDestination = if s.device then { identifier = s.device } else nil,
+		}, (RENDER_S + 30) * 1000, function(failed, result)
 			if s.closed then return end
-			if not endings[i] then return finish(swift.name(file) .. " isn't part of " .. swift.name(project)) end
-			xcode.call("RenderPreview", {
-				workspaceIdentifier = workspace,
-				sourceFilePath = endings[i],
-				previewDefinitionIndexInFile = index - 1,
-				timeout = RENDER_S,
-				previewVariantOverrides = if next(s.variants) then s.variants else nil,
-				preferredRenderDestination = if s.device then { identifier = s.device } else nil,
-			}, (RENDER_S + 30) * 1000, function(failed, result)
-				if failed and string.find(failed, "SourceFileNotFoundInProjectError", 1, true) then return try(i + 1) end
-				if failed and string.find(failed, "Waiting for packages", 1, true) and os.clock() - s.busy.since < RENDER_S then
-					return tern.timer(BLOCKED_MS, function() try(i) end)
-				end
-				if failed then return finish(failed) end
-				s.can = result.supportedOverrides or s.can
-				if not result.snapshot then
-					local first = result.errors and result.errors[1]
-					return finish(if type(first) == "string" then first elseif first then tern.json.encode(first) else "Xcode sent no picture")
-				end
-				if s.closed then return end
-				s.shown = {
-					file = file,
-					index = index,
-					blob = cx:blob(tern.fs.read(result.snapshot.path), "image/png"),
-					on = result.renderedDestination and result.renderedDestination.deviceModelName,
-				}
-				finish()
-			end)
-		end
-		try(1)
-	end)
+			if failed and string.find(failed, "SourceFileNotFoundInProjectError", 1, true) then return try(i + 1) end
+			if failed and string.find(failed, "Waiting for packages", 1, true) and os.clock() - s.busy.since < RENDER_S then
+				return tern.timer(BLOCKED_MS, function() try(i) end)
+			end
+			if failed then return finish(failed) end
+			if file == s.file then s.can = result.supportedOverrides or s.can end
+			if not result.snapshot then
+				local first = result.errors and result.errors[1]
+				return finish(if type(first) == "string" then first elseif first then tern.json.encode(first) else "Xcode sent no picture")
+			end
+			s.shown = {
+				file = file,
+				index = index,
+				blob = cx:blob(tern.fs.read(result.snapshot.path), "image/png"),
+				on = result.renderedDestination and result.renderedDestination.deviceModelName,
+			}
+			finish()
+		end)
+	end
+	try(1)
 end
 
 local function show(s, cx, file)
 	if file ~= s.file then
 		s.file, s.index = file, 1
-		s.variants, s.can = {}, nil
+		s.variants, s.can, s.failed = {}, nil, nil
 	end
 	render(s, cx)
 end
@@ -109,23 +107,37 @@ local function recent(s, cx, done)
 	end)
 end
 
+-- The last of the files just saved that has a preview.
+local function latest(paths)
+	for i = #paths, 1, -1 do
+		if #swift.previews(read(paths[i])) > 0 then return paths[i] end
+	end
+	return nil
+end
+
 local function saved(s, cx, path)
-	if s.follow and #swift.previews(read(path)) > 0 then s.next = path end
-	s.saves += 1
-	local save = s.saves
-	tern.timer(SETTLE_MS, function()
-		if s.closed or save ~= s.saves then return end
-		local file = s.next or s.file
-		s.next = nil
+	table.insert(s.saves, path)
+	if s.settling then s.settling:cancel() end
+	s.settling = tern.timer(SETTLE_MS, function()
+		if s.closed then return end
+		local file = s.follow and latest(s.saves) or s.file
+		s.saves = {}
 		if file then show(s, cx, file) end
+		recent(s, cx)
 	end)
 end
 
 local function start(s, cx)
-	s.watcher = tern.process.spawn({ "bun", tern.plugin.dir .. "/watch.ts", s.root }, {
+	local ok, watcher = pcall(tern.process.spawn, { "bun", tern.plugin.dir .. "/watch.ts", s.root }, {
 		stdout = function(name) saved(s, cx, s.root .. "/" .. name) end,
 		stderr = function(line) tern.log.warn("watch: " .. line) end,
 	})
+	if ok then
+		s.watcher = watcher
+	else
+		tern.log.warn("watch: " .. tostring(watcher))
+		cx:toast("warning", "Previews won't follow your saves", "Bun didn't start. Is it installed?")
+	end
 	recent(s, cx, function()
 		local file = s.file or s.recent[1]
 		if file then show(s, cx, file) end
@@ -134,8 +146,8 @@ end
 
 local function fileMenu(s)
 	local items = { { header = "Recently changed" } }
-	for i, path in s.recent or {} do
-		table.insert(items, { id = "file=" .. i, label = swift.name(path), detail = string.sub(swift.folder(path), #s.root + 2), icon = "mi-swift" })
+	for _, path in s.recent or {} do
+		table.insert(items, { id = "file=" .. path, label = swift.name(path), detail = string.sub(swift.folder(path), #s.root + 2), icon = "mi-swift" })
 	end
 	return ui.node("menu", { key = "file", text = swift.name(s.file), icon = "mi-swift", trigger = "quiet", items = items })
 end
@@ -173,18 +185,26 @@ end
 tern.block.define("preview", {
 	font = "sans",
 	init = function(cx, args, saved)
-		local s = { index = 1, variants = {}, follow = true, saves = 0 }
+		local s = { index = 1, previews = {}, variants = {}, follow = true, saves = {} }
 		for key, value in saved or {} do s[key] = value end
 		if args[1] and not saved then s.file, s.follow = args[1], false end
 		open += 1
+		if s.file and s.follow and not tern.fs.exists(s.file) then s.file, s.shown = nil, nil end
 		if s.file and not tern.fs.exists(s.file) then
 			s.failed, s.file = "There is no file " .. s.file, nil
 			return s
 		end
-		tern.process.run({ "git", "rev-parse", "--show-toplevel" }, { cwd = if s.file then swift.folder(s.file) else cx.cwd }, function(r)
+		tern.process.run({ "git", "rev-parse", "--show-toplevel", "--show-prefix" }, { cwd = if s.file then swift.folder(s.file) else cx.cwd }, function(r)
 			if s.closed then return end
-			s.root = if r.status == 0 then string.match(r.stdout, "[^\n]+") else nil
-			if s.root then start(s, cx) else s.failed = "Open it in a folder that is in a git repository." end
+			local root, prefix = string.match(r.stdout, "^([^\n]+)\n([^\n]*)")
+			if root then
+				s.root = root
+				-- git follows links in the path, so the file's path must too.
+				if s.file then s.file = root .. "/" .. prefix .. swift.name(s.file) end
+				start(s, cx)
+			else
+				s.failed = "Open it in a folder that is in a git repository."
+			end
 			cx:render()
 		end)
 		return s
@@ -212,7 +232,7 @@ tern.block.define("preview", {
 		end
 		local main = {
 			ui.node("row", { key = "head", justify = "between", align = "center", wrap = true }, {
-				ui.node("row", { key = "what", align = "center" }, { fileMenu(s), if s.previews and #s.previews > 1 then previewMenu(s) else nil }),
+				ui.node("row", { key = "what", align = "center" }, { fileMenu(s), if #s.previews > 1 then previewMenu(s) else nil }),
 				ui.node("row", { key = "do", gap = "sm", align = "center" }, {
 					status or ui.text(""),
 					ui.button("", { key = "render", icon = "redo", variant = "quiet", title = "Render again", aria = "Render again", disabled = s.busy ~= nil, actions = { click = "render" } }),
@@ -239,10 +259,9 @@ tern.block.define("preview", {
 		elseif what == "follow" then
 			s.follow = not s.follow
 		elseif what == "file" then
-			show(s, cx, s.recent[tonumber(value)])
-			recent(s, cx)
+			show(s, cx, value)
 		elseif what == "preview" then
-			s.index = tonumber(value)
+			s.index, s.failed = tonumber(value), nil
 			render(s, cx)
 		elseif what == "device" then
 			s.device = if value ~= "" then value else nil

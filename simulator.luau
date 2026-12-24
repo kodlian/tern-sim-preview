@@ -3,7 +3,8 @@
 local xcode = require("./xcode")
 local ui = tern.ui
 local SERVE_SIM = "serve-sim@0.1.50"
-local LIST_MS, BOOT_MS, START_MS = 20000, 180000, 120000
+-- serve-sim starts the simulator up itself and gives it 180 s.
+local LIST_MS, STREAM_MS = 20000, 240000
 
 local function lastLine(text) return string.match(text, "([^\n]+)%s*$") end
 
@@ -22,7 +23,7 @@ end
 local function serveSim(args, done)
 	local argv = { "npx", "--yes", SERVE_SIM }
 	table.move(args, 1, #args, #argv + 1, argv)
-	run(argv, START_MS, done)
+	run(argv, STREAM_MS, done)
 end
 
 local function list(s, cx, done)
@@ -34,12 +35,22 @@ local function list(s, cx, done)
 				local os, major, minor = string.match(runtime, "SimRuntime%.(%a+)%-(%d+)%-(%d+)")
 				if os == "xrOS" then os = "visionOS" end
 				for _, d in devices do
-					if os then table.insert(s.devices, { id = d.udid, name = d.name, os = os .. " " .. major .. "." .. minor, booted = d.state == "Booted" }) end
+					if os then
+						table.insert(s.devices, {
+							id = d.udid,
+							name = d.name,
+							platform = os,
+							version = tonumber(major) * 1000 + tonumber(minor),
+							os = os .. " " .. major .. "." .. minor,
+							booted = d.state == "Booted",
+						})
+					end
 				end
 			end
 			table.sort(s.devices, function(a, b)
 				if a.booted ~= b.booted then return a.booted end
-				if a.os ~= b.os then return a.os > b.os end
+				if a.platform ~= b.platform then return a.platform < b.platform end
+				if a.version ~= b.version then return a.version > b.version end
 				return a.name < b.name
 			end)
 		end
@@ -74,30 +85,22 @@ local function work(s, cx, device, steps)
 	step(1)
 end
 
-local function booting(s, device)
-	return { "Starting up", function(next)
-		if device.booted then return next() end
-		run({ "/usr/bin/xcrun", "simctl", "bootstatus", device.id, "-b" }, BOOT_MS, function(failed)
-			device.booted = not failed
-			next(failed)
-		end)
-	end }
-end
-
 local function streaming(s, cx, device, window)
-	return { "Connecting", function(next)
+	return { if device.booted then "Connecting" else "Starting up", function(next)
 		serveSim({ "--detach", "-q", "--panes", "none", device.id }, function(failed, out)
 			if failed then return next(failed) end
 			local port = string.match(out, '"port":(%d+)')
 			if not port then return next("serve-sim didn't say where it streams") end
+			if s.closed then return end
 			s.device = device.id
 			cx:open("sim-preview:http://127.0.0.1:" .. port, { window = window })
 			next()
+			list(s, cx)
 		end)
 	end }
 end
 
-local function show(s, cx, device, window) work(s, cx, device, { booting(s, device), streaming(s, cx, device, window) }) end
+local function show(s, cx, device, window) work(s, cx, device, { streaming(s, cx, device, window) }) end
 
 -- For when touches do nothing: Device Hub can take a simulator's input away from others.
 local function repair(s, cx, device, window)
@@ -124,7 +127,8 @@ end
 tern.block.define("simulator", {
 	font = "sans",
 	init = function(cx, args, saved)
-		local s = { device = saved }
+		-- Older blocks saved the device alone, which came back as JSON's null when there was none.
+		local s = { device = if type(saved) == "table" then saved.device elseif type(saved) == "string" then saved else nil }
 		-- A block Tern brings back keeps its list; its page, if it was open, is Tern's to bring back.
 		list(s, cx, if saved then nil else function()
 			if args[1] then
@@ -140,13 +144,14 @@ tern.block.define("simulator", {
 	end,
 	view = function(s)
 		local last = find(s, s.device)
+		local buttons = { ui.button("", { key = "refresh", icon = "redo", variant = "quiet", title = "Refresh", aria = "Refresh", actions = { click = "refresh" } }) }
+		if last and last.booted then
+			table.insert(buttons, 1, ui.button("Repair touch", { key = "repair", icon = "wrench", variant = "quiet", disabled = s.doing ~= nil, title = "For when taps on " .. last.name .. " do nothing. Closes its running apps.", actions = { click = "repair=" .. last.id } }))
+		end
 		local main = {
 			ui.node("row", { key = "head", justify = "between", align = "center" }, {
 				ui.text({ ui.span("Simulators", "title") }),
-				ui.node("row", { key = "do", gap = "sm", align = "center" }, {
-					if last and last.booted then ui.button("Repair touch", { key = "repair", icon = "wrench", variant = "quiet", disabled = s.doing ~= nil, title = "For when taps on " .. last.name .. " do nothing. Closes its running apps.", actions = { click = "repair=" .. last.id } }) else nil,
-					ui.button("", { key = "refresh", icon = "redo", variant = "quiet", title = "Refresh", aria = "Refresh", actions = { click = "refresh" } }),
-				}),
+				ui.node("row", { key = "do", gap = "sm", align = "center" }, buttons),
 			}),
 		}
 		if s.failed then table.insert(main, ui.node("empty", { key = "failed", variant = "inline", frame = true, tone = "error", text = s.failed })) end
@@ -167,5 +172,6 @@ tern.block.define("simulator", {
 		local device = find(s, ev.value)
 		if ev.act == "show" then show(s, cx, device, ev.window) elseif ev.act == "repair" then repair(s, cx, device, ev.window) end
 	end,
-	save = function(s) return s.device end,
+	save = function(s) return { device = s.device } end,
+	unmount = function(s) s.closed = true end,
 })

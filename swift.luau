@@ -36,6 +36,7 @@ end
 -- The names of a file's previews in the order Xcode counts them, leaving out what is in comments and strings.
 function S.previews(source)
 	local found = {}
+	if not string.find(source, "#Preview", 1, true) and not string.find(source, "PreviewProvider", 1, true) then return found end
 	local i = 1
 	while true do
 		local at = string.find(source, '[/"#s]', i)
