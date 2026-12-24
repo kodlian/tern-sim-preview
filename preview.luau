@@ -10,6 +10,8 @@ local BLOCKED_MS = 3000
 local LOOKS = { light = "Light Appearance", dark = "Dark Appearance" }
 local RECENT = 12
 local RECENT_FILES = [[git grep -lz --untracked -E '#Preview|PreviewProvider' -- '*.swift' | xargs -0 stat -f '%m %N' | sort -rn | head -]] .. RECENT
+-- Builds the watcher when there is none yet or the plugin has a newer one. Two blocks may do so at once.
+local WATCH = [[[ "$2" -nt "$1" ] || { /usr/bin/xcrun --sdk macosx swiftc -O "$1" -o "$2.$$" && mv "$2.$$" "$2"; } || exit 1; exec "$2" "$3"]]
 local open = 0
 
 local function read(path) return tern.fs.exists(path) and tern.fs.read(path) or "" end
@@ -138,16 +140,14 @@ local function saved(s, cx, path)
 end
 
 local function start(s, cx)
-	local ok, watcher = pcall(tern.process.spawn, { "bun", tern.plugin.dir .. "/watch.ts", s.root }, {
+	s.watcher = tern.process.spawn({ "/bin/sh", "-c", WATCH, "watch", tern.plugin.dir .. "/watch.swift", tern.plugin.data .. "/watch", s.root }, {
+		env = xcode.env(),
 		stdout = function(name) saved(s, cx, s.root .. "/" .. name) end,
 		stderr = function(line) tern.log.warn("watch: " .. line) end,
+		exit = function(r)
+			if r.status ~= 0 and not s.closed then cx:toast("warning", "Previews won't follow your saves", "Xcode couldn't build the tool that notices them.") end
+		end,
 	})
-	if ok then
-		s.watcher = watcher
-	else
-		tern.log.warn("watch: " .. tostring(watcher))
-		cx:toast("warning", "Previews won't follow your saves", "Bun didn't start. Is it installed?")
-	end
 	recent(s, cx, function()
 		local file = s.file or s.recent[1]
 		if file then show(s, cx, file) end

@@ -17,7 +17,9 @@ local function run(argv, timeout, done)
 		if r.status == 0 then return done(nil, r.stdout) end
 		done(if r.timed_out then argv[1] .. " took too long" else lastLine(r.stderr) or lastLine(r.stdout) or argv[1] .. " failed")
 	end)
-	if not ok then done(tostring(failed)) end
+	if ok then return end
+	tern.log.warn(argv[1] .. ": " .. tostring(failed))
+	done(if argv[1] == "npx" then "Simulators need Node. Install it from nodejs.org, then try again." else tostring(failed))
 end
 
 local function serveSim(args, done)

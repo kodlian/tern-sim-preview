@@ -11,7 +11,7 @@ Apple simulators and SwiftUI previews in [Tern](https://stencil.so/tern), for Xc
 
 ## Install
 
-Needs macOS, Xcode 27, [Node](https://nodejs.org) for [serve-sim](https://github.com/EvanBacon/serve-sim), and [Bun](https://bun.sh).
+Needs macOS, Xcode 27, and [Node](https://nodejs.org) for the Simulator block. Install both yourself; the plugin fetches or builds the rest when it first needs it.
 
 ```sh
 tern plugin install github.com/kodlian/tern-sim-preview
@@ -19,9 +19,9 @@ tern plugin install github.com/kodlian/tern-sim-preview
 
 ## Built with
 
-- [serve-sim](https://github.com/EvanBacon/serve-sim) by Evan Bacon streams the simulator into the Simulator block and passes on taps and typing. The plugin fetches it with `npx`.
+- [serve-sim](https://github.com/EvanBacon/serve-sim) by Evan Bacon streams the simulator into the Simulator block and passes on taps and typing. The plugin fetches it with `npx`, which comes with Node.
 - **Xcode's own tools** do the rest: `simctl` lists the simulators, and Xcode's MCP server, through `mcpbridge`, draws the previews.
-- [Bun](https://bun.sh) runs the small script that notices saved Swift files, and the tests.
+- **Swift**: a small tool that notices saved Swift files, built with your Xcode on first use.
 - [Lucide](https://lucide.dev) made the phone icon (ISC License).
 
 ## For agents
@@ -35,7 +35,7 @@ ln -s "$PWD/skills/sim-preview" ~/.omp/agent/skills/
 ## Tests
 
 ```sh
-bun test
+swift tests/blocks.swift
 ```
 
 They run both blocks in a Tern without a window, with stand-ins for Xcode and the simulators, so they touch neither. They take about a minute.
