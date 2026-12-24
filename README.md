@@ -5,6 +5,10 @@ Apple simulators and SwiftUI previews in [Tern](https://stencil.so/tern), for Xc
 - **Simulator**: pick an iPhone, iPad, Apple Watch or any other simulator Xcode has and use it inside Tern, with taps and typing. If exactly one is running, it opens right away. Close its page to get back to the list.
 - **SwiftUI Preview**: the `#Preview` of the Swift file you saved last, drawn again after every save. Pick another file, preview, appearance or device at the top. "Open With › SwiftUI Preview" on a Swift file stays on that file.
 
+![The Simulator block beside a Swift file](images/simulator.png)
+
+![The SwiftUI Preview block beside a Swift file](images/preview.png)
+
 ## Install
 
 Needs macOS, Xcode 27, [Node](https://nodejs.org) for [serve-sim](https://github.com/EvanBacon/serve-sim), and [Bun](https://bun.sh).
@@ -28,6 +32,8 @@ bun test
 ```
 
 They run both blocks in a Tern without a window, with stand-ins for Xcode and the simulators, so they touch neither. They take about a minute.
+
+`tests/Trips` is a small app to try both blocks on. It only builds for simulators, so it needs no signing team.
 
 ## Good to know
 
