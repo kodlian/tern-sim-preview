@@ -17,6 +17,13 @@ Needs macOS, Xcode 27, [Node](https://nodejs.org) for [serve-sim](https://github
 tern plugin install github.com/kodlian/tern-sim-preview
 ```
 
+## Built with
+
+- [serve-sim](https://github.com/EvanBacon/serve-sim) by Evan Bacon streams the simulator into the Simulator block and passes on taps and typing. The plugin fetches it with `npx`.
+- **Xcode's own tools** do the rest: `simctl` lists the simulators, and Xcode's MCP server, through `mcpbridge`, draws the previews.
+- [Bun](https://bun.sh) runs the small script that notices saved Swift files, and the tests.
+- [Lucide](https://lucide.dev) made the phone icon (ISC License).
+
 ## For agents
 
 The [`sim-preview`](skills/sim-preview/SKILL.md) skill tells an agent how to open both blocks, use the simulator and read a preview. To give it to omp, from this folder:
@@ -40,5 +47,3 @@ They run both blocks in a Tern without a window, with stand-ins for Xcode and th
 - **Taps do nothing?** Device Hub, when open, can take a simulator's input away. Close the page and press **Repair touch**. It closes the apps running in that simulator.
 - **Previews are pictures**, so they can't be tapped or scrolled. The first one builds the project and can take minutes.
 - **Xcode asks** before it lets Tern use its tools, and again for each new project folder. If previews say headless mode is off, run `sudo xcrun mcp-server enable` once.
-
-The phone icon is from [Lucide](https://lucide.dev) (ISC License).
